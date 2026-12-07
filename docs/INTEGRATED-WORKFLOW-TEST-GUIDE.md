@@ -1,10 +1,10 @@
 # 干湿实验协同工作空间：测试与 Figure 4 截图指南
 
-本轮代码位于 `v2.0`。Windows v1.1.2 本地安装包包含这些更新；GitHub 上的 v1.1.0 安装包尚未更新。
+v1.1.3 已正式发布，Windows x64、Intel Mac 和 Apple Silicon Mac 使用同一版本的科研工作空间。安装包、校验值和原生平台验证报告见 [GitHub Release](https://github.com/Einstein-life/shixu-desktop/releases/tag/v1.1.3)。
 
 ## 打开测试版
 
-双击 `v2.0/Preview integrated workflow.bat`，或在 `v2.0` 目录运行 `npm run preview:integrated`。
+在源码仓库根目录运行 `npm ci` 后，再运行 `npm run preview:integrated`。本地 `v2.0` 工作目录也可双击 `Preview integrated workflow.bat`。
 
 启动器使用独立的 `.build/integrated-preview` 数据目录。首次打开仍为空工作空间，进入 **Projects → Load examples** 后载入六个植物项目及一个小麦／黑麦干湿协同项目。全界面只有这个示例入口，点击后载入全部英文项目。重复点击不会覆盖已修改的项目或重新创建你删除的示例事项。
 
@@ -48,3 +48,7 @@ PNG、JPEG、PDF、Word 等文件都可以关联到项目、流程阶段或实�
 运行 `npm test`、`npm run check`。桌面端完整流程验证脚本为 `node scripts/run-integrated-validation.cjs`；它创建独立测试目录。英文界面预览可用 `node scripts/capture-integrated.cjs` 重新生成；脚本需要本机 Playwright 与 Edge。
 
 本轮验证涵盖 Windows 桌面进程及英文页面。macOS 安装包和系统原生通知的实际显示，需在相应设备验收。软件记录外部分析的计划和结果，不执行分析或判断分子结论。JSON 与 Markdown 导出包含文件引用，不包含原始文件内容。
+
+## v1.1.3 时间填写
+
+流程阶段提供“开始时间”“完成时间”和“预计结束时间”的日期时间选择器。空白字段可点击“现在”；预计结束还可选“30 分钟后”“1 小时后”“2 小时后”。已有时间可直接编辑，或先“清空”再快捷填写。页面显示本地时间，完成早于开始会提示纠正。项目中的修改需点击“保存研究记录”；时间按钮不会自动改变阶段状态。

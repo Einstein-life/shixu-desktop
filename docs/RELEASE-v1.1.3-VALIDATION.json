@@ -1,0 +1,76 @@
+{
+  "version": "1.1.3",
+  "sourceCommit": "b05ee67971cb602876eb5b2c9ccf90c0a59d03f4",
+  "workflow": "https://github.com/Einstein-life/shixu-desktop/actions/runs/47773445348",
+  "allThreeNativeJobsPassed": true,
+  "automatedTestsPerPlatform": 144,
+  "packagedWorkflowChecksPerPlatform": 13,
+  "packagedRuntimeFilesPerPlatform": 26,
+  "packages": [
+    {
+      "name": "Shixu-Desktop-1.1.3-mac-arm64.dmg",
+      "size": 98612605,
+      "sha256": "12358c888ecce842053fa394e5c04c8faf4695ab15907384f40b8446595b2236",
+      "url": "https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-mac-arm64.dmg",
+      "verification": "GitHub SHA-256 digest matched to native CI checksum manifest",
+      "downloadedAndHashedLocally": false
+    },
+    {
+      "name": "Shixu-Desktop-1.1.3-mac-arm64.zip",
+      "size": 95201815,
+      "sha256": "f85fb7a9d81073b022ffb8a8b132738d078a2faa45863e513412fb392d5a67f9",
+      "url": "https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-mac-arm64.zip",
+      "verification": "GitHub SHA-256 digest matched to native CI checksum manifest",
+      "downloadedAndHashedLocally": false
+    },
+    {
+      "name": "Shixu-Desktop-1.1.3-mac-x64.dmg",
+      "size": 104665361,
+      "sha256": "4fc8d470501e387cb37c478ac3504304edf5d4e9d8d32163b19ab24a71aafcdb",
+      "url": "https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-mac-x64.dmg",
+      "verification": "GitHub SHA-256 digest matched to native CI checksum manifest",
+      "downloadedAndHashedLocally": false
+    },
+    {
+      "name": "Shixu-Desktop-1.1.3-mac-x64.zip",
+      "size": 101315055,
+      "sha256": "40bd3e81b5b23d8b1330efe079a84cdd9d15bd1cc6cf8532edab27a6a2e35825",
+      "url": "https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-mac-x64.zip",
+      "verification": "GitHub SHA-256 digest matched to native CI checksum manifest",
+      "downloadedAndHashedLocally": false
+    },
+    {
+      "name": "Shixu-Desktop-1.1.3-win-x64.exe",
+      "size": 81833516,
+      "sha256": "2ea48e6dc6a61aa94a4b48bcf36dfcc6196f9a8565e484e9ba4ae102f8b7a52e",
+      "url": "https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-win-x64.exe",
+      "verification": "GitHub SHA-256 digest matched to native CI checksum manifest",
+      "downloadedAndHashedLocally": false
+    }
+  ],
+  "macArchiveChecks": [
+    {
+      "arch": "x64",
+      "internalVersion": "1.1.3",
+      "appId": "app.shixu.desktop.v2",
+      "runtimeFilesChecked": 26,
+      "archiveSha256": "d695a8369affce44325baec24775a7a3688523daf836de1f0ec5a4df6761206c",
+      "verification": "Native macOS job verified CFBundleShortVersionString, architecture, signature, exact packaged source, startup and integrated workflows; see pinned workflow run."
+    },
+    {
+      "arch": "arm64",
+      "internalVersion": "1.1.3",
+      "appId": "app.shixu.desktop.v2",
+      "runtimeFilesChecked": 26,
+      "archiveSha256": "d695a8369affce44325baec24775a7a3688523daf836de1f0ec5a4df6761206c",
+      "verification": "Native macOS job verified CFBundleShortVersionString, architecture, signature, exact packaged source, startup and integrated workflows; see pinned workflow run."
+    }
+  ],
+  "validationMethod": "Native CI verifies the built apps and archives. GitHub-uploaded package digests are independently matched to each native checksum manifest. Full packages were not redownloaded locally because the asset route was limited to about 5 KB/s; partial downloads are not used as evidence.",
+  "localWindowsAuthorTestedPackage": {
+    "sha256": "51294f2de82d4f1361299aaada38c0e7cff66e14314152733618da6af9dd29b8",
+    "note": "The release Windows installer was rebuilt by CI from the same audited source; it has its own hash above."
+  },
+  "knownLimitation": "Intermittent Windows text-input issue was reported but not reproduced; no fix claimed.",
+  "checkedAt": "2026-12-07T07:49:51.080Z"
+}

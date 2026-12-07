@@ -13,21 +13,23 @@ Research records stay on the computer. Shixu links project plans, experiment res
 
 ## Downloads
 
-**v1.1.0 is the unified stable release for Windows and macOS.** Installer filenames and the version recorded inside each application use 1.1.0.
+**v1.1.3 is the current stable release for Windows and macOS.** It includes the integrated molecular research workspace, cross-assay sample pairing, stage-level evidence records and date/time selectors with quick actions.
 
-| Platform | Stable version | Installer |
+| Platform | Version | Installer |
 | --- | --- | --- |
-| Windows 10/11, x64 | v1.1.0 | [Download Windows installer](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.0/Shixu-Desktop-1.1.0-win-x64.exe) |
-| macOS, Intel | v1.1.0 | [Download Intel DMG](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.0/Shixu-Desktop-1.1.0-mac-x64.dmg) |
-| macOS, Apple Silicon (M series) | v1.1.0 | [Download Apple Silicon DMG](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.0/Shixu-Desktop-1.1.0-mac-arm64.dmg) |
+| Windows 10/11, x64 | v1.1.3 | [Download Windows installer](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-win-x64.exe) |
+| macOS, Intel | v1.1.3 | [Download Intel DMG](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-mac-x64.dmg) |
+| macOS, Apple Silicon (M series) | v1.1.3 | [Download Apple Silicon DMG](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/Shixu-Desktop-1.1.3-mac-arm64.dmg) |
 
-The [v1.1.0 release page](https://github.com/Einstein-life/shixu-desktop/releases/tag/v1.1.0) contains all three platform installers, macOS ZIP archives, SHA-256 checksums and validation reports.
+The [v1.1.3 release page](https://github.com/Einstein-life/shixu-desktop/releases/tag/v1.1.3) includes macOS ZIP archives, [SHA-256 checksums](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/SHA256SUMS.txt) and platform validation reports. Earlier Release downloads have been removed; source tags and commit history are retained.
+
+See the [test and screenshot guide](docs/INTEGRATED-WORKFLOW-TEST-GUIDE.md) and [four English project-workspace previews](docs/integrated-workflow/README.md). Run `npm run preview:integrated` for an isolated source preview, then select **Projects → Load examples**.
 
 **Signing status:** The Windows installer does not have a publisher certificate. The macOS apps use ad-hoc signatures; they are not Developer ID signed or notarized. Your operating system may display a publisher or security approval notice. Follow the system’s normal prompts; do not disable security protections.
 
 ## How it supports research
 
-The [v1.1.0 release notes](docs/RELEASE-v1.1.0.md) describe the unified packages and floating-ball fix. On macOS, the floating window waits for its first rendered frame before appearing and respects startup hide/show requests.
+The [v1.1.3 release notes](docs/RELEASE-v1.1.3.md) describe the research workspace and convenient time entry. On macOS, the floating window waits for its first rendered frame before appearing and respects startup hide/show requests.
 
 ### Connect experiments and analyses
 
@@ -52,6 +54,10 @@ The project workspace includes 12 editable planning scaffolds covering bulk and 
 
 These scaffolds are for planning and documenting work. They do not install or run analysis pipelines; execute analyses in your validated computing environment.
 
+### Enter stage and waiting times
+
+Select dates and times directly for **Start time**, **Completion time** and **Expected finish**. **Now** fills an empty field; **Clear** removes a time. Expected finish also offers **In 30 min**, **In 1 h** and **In 2 h**. Populated values can be edited directly, and shortcuts require clearing first to prevent accidental replacement. Times display locally; opening or editing an unrelated field preserves the saved timestamp. Completion before start is flagged before saving.
+
 ### Windows launch at login
 
 Use the Launch at login button to enable or disable the installed app. The setting is verified against Shixu’s own startup entry, including the executable path, arguments and Windows enabled state. Paths containing spaces are quoted.
@@ -64,7 +70,7 @@ To upgrade, quit Shixu (including the tray/background instance) and install the 
 
 ## English-first onboarding
 
-A new installation opens in English with an empty workspace. Click **Projects → Load examples** to add six fictional English plant studies, 18 linked tasks and six experiments:
+A new installation opens in English with an empty workspace. Click the single **Projects → Load examples** button to add six plant research projects and one wheat/rye ncRNA project, with 22 linked tasks and seven experiments:
 
 - Arabidopsis salt-stress transcriptomics and qPCR validation
 - Rice drought methylation–expression integration
@@ -72,10 +78,13 @@ A new installation opens in English with an empty workspace. Click **Projects �
 - Maize heat stress and pollen viability
 - Wheat leaf-rust interaction and resistance candidates
 - Soybean nodulation and rhizosphere communities
+- Rye-derived ncRNA loci in wheat across WGS, bulk RNA-seq, small RNA-seq and qPCR
 
-Example records are added only after you click **Load examples**. Loading can be repeated without creating duplicate examples and preserves edits. The interface can be switched to Chinese without translating user-authored study records.
+Each example project title begins with **[Example]**; its research notes and task titles use ordinary project language. Loading can be repeated without overwriting edits or creating duplicate projects. The interface can be switched to Chinese without translating user-authored study records.
 
-All example results are fictional. File paths are placeholders. Replace them with your own records and your laboratory’s current approved SOPs before use.
+Examples include study context and planned workflow records. Add your samples and result files, then enter reviewed results and conclusions using your laboratory's approved SOPs.
+
+Images, PDFs, Word documents and other files can be associated with a project or workflow stage. The current page displays the filename, link, associated stage and notes, but does not show file contents inline. Local-file actions locate the item in the file manager; web links open in the browser. File-access checks report availability, not whether a file supports a scientific conclusion.
 
 ## Screenshots
 
@@ -88,6 +97,14 @@ All example results are fictional. File paths are placeholders. Replace them wit
 | ![English review and generated weekly summary](docs/images/app-review-en.png) | ![Expanded floating panel with English plant research tasks](docs/images/dock-expanded-en.png) |
 
 Screenshots show the English interface with the optional plant research examples loaded.
+
+| Integrated project and samples | Execution and task matching |
+|:---:|:---:|
+| ![Scientific question and sample pairing](docs/integrated-workflow/figure4a-project-and-samples.png) | ![Waiting work and an available short task](docs/integrated-workflow/figure4b-execution-and-matching.png) |
+
+| Evidence and follow-up | Research summary |
+|:---:|:---:|
+| ![Stage-linked evidence and follow-up](docs/integrated-workflow/figure4c-evidence.png) | ![Structured research summary](docs/integrated-workflow/figure4d-summary.png) |
 
 ## Run from source
 
@@ -118,9 +135,11 @@ For compatibility, this release retains the existing `Shixu Desktop 2 Beta` data
 
 ## Validation and scope
 
-The v1.0.5 verification set includes source checks, 107 automated tests, packaged-source verification, isolated startup checks on Windows x64 and both macOS architectures, and a Windows installation-over-v1.0.4 check with synthetic records and a saved floating-ball position. The Windows installer is the unchanged package tested by the author. Login-at-startup registration, paths with spaces, system-disable detection, floating-panel behavior and record preservation have dedicated checks. See [release validation](docs/VALIDATION.md) and the platform JSON reports attached to the [release](https://github.com/Einstein-life/shixu-desktop/releases/tag/v1.0.5). Download `SHA256SUMS.txt` to verify the installer files.
+v1.1.3 runs 144 automated tests and validates the Windows x64, Intel Mac and Apple Silicon Mac packages on native runners. Checks cover internal versions, 26 packaged runtime files, isolated startup, synthetic record retention and 13 integrated research workflows per platform. macOS checks include ad-hoc signatures, DMG/ZIP integrity and floating-window transparency. Time controls were additionally exercised in English and Chinese with Shanghai and New York time zones. See the exact source commit, package hashes and workflow run in [release-validation-summary.json](https://github.com/Einstein-life/shixu-desktop/releases/download/v1.1.3/release-validation-summary.json).
 
 These checks cover automated behavior, packaged source and first-run startup; full manual install/uninstall acceptance, visual layout and native notifications require testing on the target device. Shixu complements laboratory SOPs, ELN/LIMS systems and workflow engines; it does not provide a regulated immutable audit trail or automatically execute bioinformatics pipelines.
+
+An intermittent Windows text-input problem has been reported but has not been reproduced. v1.1.3 does not claim a fix for that issue. If it recurs, report the preceding action, affected fields, and whether English, digits and Chinese are all affected.
 
 ## Citation and support
 
