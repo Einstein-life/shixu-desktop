@@ -6,15 +6,21 @@
   <meta name="theme-color" content="#0F141A" />
   <title>Shixu · Research & Lab Workflows</title>
   <link rel="stylesheet" href="lab.css">
+  <link rel="stylesheet" href="research-workspace.css">
   <script src="locale.js"></script>
   <script src="translations.js"></script>
   <script src="i18n.js"></script>
+  <script src="time-input.js"></script>
   <script src="research-core.js"></script>
   <script src="evidence-ui.js"></script>
   <script src="research-ui.js"></script>
+  <script src="research-workspace.js"></script>
   <script src="autostart-ui.js"></script>
   <script src="lab-core.js"></script>
+  <script src="execution-core.js"></script>
+  <script src="execution-ui.js"></script>
   <script src="plant-examples.js"></script>
+  <script src="integrated-example.js"></script>
   <style>
     :root {
       --ink: #16202C; --ink-soft: #3D4A5C; --muted: #7B8798;
@@ -184,12 +190,7 @@
   </header>
 
   <main class="content">
-    <div class="banner" id="exampleWelcome" hidden>
-      <h2>Start your research workspace</h2>
-      <p>Create a project, or load six fictional plant research examples to explore questions, workflows, evidence, conclusions and next steps. Examples are added only when you click.</p>
-      <button class="btn btn-soft" type="button" id="btnWelcomeExamples">Load examples</button>
-    </div>
-    <p class="sample-note" id="plantExampleNotice" hidden>Plant research examples are included. These fictional records are editable; replace placeholder paths with your own records.</p>
+    <p class="sample-note" id="plantExampleNotice" hidden>Example projects can be edited and linked to samples, analysis results and experiment records.</p>
     
     <section id="view-board">
       <div class="banner">
@@ -221,7 +222,7 @@
         <div class="banner-actions">
           <button class="btn btn-primary" type="button" id="btnAddProject2">New project</button>
           <button class="btn btn-ghost" type="button" id="btnSyncDesk2">Sync desktop app</button>
-          <button class="btn btn-ghost" type="button" id="btnPlantExamples">Load examples</button>
+          <button class="btn btn-soft" type="button" id="btnLoadExamples">Load examples</button>
         </div>
       </div>
       <div id="projectList"></div>
@@ -390,7 +391,7 @@
 
   function normalizeProject(p) {
     return {
-      ...p,
+      ...ResearchCore.normalizeProject(p),
       id: LabCore.cleanId(p.id),
       title: p.title || (document.documentElement.lang === "en" ? "Untitled project" : "未命名项目"),
       cat: CATS[p.cat] ? p.cat : "analysis",
@@ -427,6 +428,7 @@
   }
 
   function normalizeTask(t) {
+    t = ExecutionCore.normalizeTask(t);
     const cat = CATS[t.cat] ? t.cat : "admin";
     return {
       ...t,
@@ -686,6 +688,7 @@
       </div>
       <div class="task-meta">
         ${catChip(t.cat)}
+        ${ExecutionUI.metadata(t)}
         <span class="chip ${isDeep(t)?"deep":""}">${isDeep(t)?"深度":"碎片"}</span>
         ${deadlineChip(t.deadline)}
         <span class="chip score">分 ${t.score}</span>
@@ -864,8 +867,7 @@
   }
 
   function render() {
-    $("exampleWelcome").hidden = ['projects','tasks','experiments'].some(key=>state[key].length>0);
-    $("plantExampleNotice").hidden = !['projects','tasks','experiments'].some(key=>state[key].some(item=>item.example_set===PlantExamples.SET));
+    $("plantExampleNotice").hidden = !['projects','tasks','experiments'].some(key=>state[key].some(item=>[PlantExamples.SET,IntegratedExample.SET].includes(item.example_set)));
     renderStats();
     const labActive = document.getElementById("labTab")?.classList.contains("on");
     document.querySelectorAll(".tab[data-tab]").forEach((b) => {const selected=!labActive && b.getAttribute("data-tab")===tab;b.classList.toggle("on",selected);b.setAttribute("aria-selected",String(selected));});
@@ -1017,6 +1019,7 @@
       </select></div>
       <div class="field"><label>等待备注（作业号/路径等）</label><input id="f_wait" value="${esc(t?t.wait_note:"")}" placeholder="例如：server job 3821 / DMR 运行中" /></div>
       <div class="field"><label>结果备注（完成时很有用）</label><textarea id="f_note">${esc(t?t.result_note:"")}</textarea></div>
+      ${ExecutionUI.taskFields(t,state.tasks)}
       <div class="wizard-nav">
         <button class="btn btn-ghost" type="button" data-form="cancel">取消</button>
         <button class="btn btn-primary" type="button" data-form="save-task">${t?"保存":"加入调度"}</button>
@@ -1088,6 +1091,7 @@
       wait_note: $("f_wait") ? $("f_wait").value.trim() : "",
       result_note: $("f_note").value.trim()
     };
+    Object.assign(payload, ExecutionUI.collectTask());
     payload.score = computeScore(payload);
     if (payload.progress >= 100) {
       payload.done = true;
@@ -1212,20 +1216,22 @@
   $("btnAddTask").addEventListener("click", () => openTaskForm(null));
   $("btnAddProject").addEventListener("click", () => openProjectForm(null));
   $("btnAddProject2").addEventListener("click", () => openProjectForm(null));
-  async function loadPlantExamples(button,language,addExamples=PlantExamples.add) {
+  async function loadExamples(button) {
     const english=document.documentElement.lang==='en';button.disabled=true;
     try {
-      const next=normalizeState(addExamples(state,language));
-      if(['projects','tasks','experiments'].every(key=>next[key].length===state[key].length)) {toast(english?'Plant examples are already loaded':'植物研究示例已存在');return;}
+      const plantAdded=PlantExamples.addEnglish(state);
+      const next=normalizeState(IntegratedExample.add(PlantExamples.polishEnglish(plantAdded)));
+      if(['projects','tasks','experiments'].every(key=>next[key].length===state[key].length)) {toast(english?'Examples are already loaded':'示例已载入');return;}
       if(window.shixu&&!isDemoShot)applyExternalState(await window.shixu.save(next));
       else {localStorage.setItem(STORE_KEY,JSON.stringify(next));state=next;}
       document.dispatchEvent(new CustomEvent('shixu-data',{detail:{source:'tasks',data:state}}));render();
-      toast(english?'Plant research examples loaded':'已载入植物研究示例');
-    } catch(err) {toast((english?'Could not load examples: ':'示例载入失败：')+err.message);}
-    finally {button.disabled=false;}
+      const project=state.projects.find(p=>p.example_set===IntegratedExample.SET);
+      if(project)ResearchUI.open(project.id,'plan');
+      toast(english?'Research examples loaded':'科研示例已载入');
+    }catch(err){toast((english?'Could not load examples: ':'示例载入失败：')+err.message);}
+    finally{button.disabled=false;}
   }
-  $("btnPlantExamples").addEventListener("click", () => loadPlantExamples($("btnPlantExamples"),'en',current=>PlantExamples.addEnglish(current)));
-  $("btnWelcomeExamples").addEventListener("click", () => loadPlantExamples($("btnWelcomeExamples"),'en',current=>PlantExamples.addEnglish(current)));
+  $("btnLoadExamples").addEventListener("click", () => loadExamples($("btnLoadExamples")));
   $("btnSyncDesk").addEventListener("click", async () => { if (!(await pullFromDesktop(true))) await pushToDesktop(true); });
   $("btnSyncDesk2").addEventListener("click", async () => { if (!(await pullFromDesktop(true))) await pushToDesktop(true); });
   $("btnGenSummary").addEventListener("click", () => {
@@ -1556,22 +1562,38 @@
   ResearchUI.setup({
     getProject: id => state.projects.find(p => p.id === id),
     getExperiments: () => state.experiments,
+    getTasks: () => state.tasks,
+    getState: () => state,
+    loadIntegratedExample: loadExamples,
     toast, download,
     saveProject: async draft => {
       const latest = state.projects.find(p => p.id === draft.id);
       if (!latest) throw new Error(document.documentElement.lang === 'en' ? 'Project no longer exists' : '项目已不存在');
       const next = structuredClone(state);
-      next.projects = next.projects.map(p => p.id === draft.id ? normalizeProject({...latest, analysis_workflow:draft.analysis_workflow, artifacts:draft.artifacts, research_context:draft.research_context, evidence:draft.evidence,linked_experiment_ids:draft.linked_experiment_ids,summary:draft.summary}) : p);
+      next.projects = next.projects.map(p => p.id === draft.id ? normalizeProject({...latest, analysis_workflow:draft.analysis_workflow, artifacts:draft.artifacts, research_context:draft.research_context, evidence:draft.evidence,linked_experiment_ids:draft.linked_experiment_ids,samples:draft.samples,expected_assays:draft.expected_assays,summary:draft.summary}) : p);
       if (window.shixu && !isDemoShot) applyExternalState(await window.shixu.save(next));
       else {localStorage.setItem(STORE_KEY, JSON.stringify(next));state=normalizeState(next);}
       document.dispatchEvent(new CustomEvent('shixu-data', {detail:{source:'tasks',data:state}}));
       render();
     },
+    checkArtifact: async (projectId,artifactId) => {
+      if(!window.shixu?.checkResearchArtifact)throw new Error(document.documentElement.lang==='en'?'Open the desktop app to check local files':'请在桌面应用中检查本机文件');
+      const result=await window.shixu.checkResearchArtifact(projectId,artifactId);
+      if(!result.ok)throw new Error(result.error);
+      applyExternalState(result.data);
+      document.dispatchEvent(new CustomEvent('shixu-data',{detail:{source:'tasks',data:state}}));render();
+      return result;
+    },
     createTask: async (p,s) => {
       if(state.tasks.some(t => !t.done && t.project_id === p.id && t.analysis_step_id === s.id)) {
         toast(document.documentElement.lang === 'en' ? 'An open task already exists for this step' : '该分析步骤已有未完成事项');return false;
       }
-      const task=normalizeTask({id:uid('t'),title:`【${p.title}】${s.title}`,cat:'analysis',deadline:'today',impact:'others',effort:'h1',flex:'only_me',focus:'deep',project_id:p.id,analysis_step_id:s.id,result_note:s.note});
+      const options=s.taskOptions||{},stepId=s.stepId||((p.analysis_workflow?.steps||[]).some(x=>x.id===s.id)?s.id:''),evidenceId=s.sourceKind==='evidence'?s.sourceId:s.id?.startsWith('action_')?s.id.slice(7):'';
+      const sourceIds=Array.from(new Set([...(s.sourceIds||[]),s.sourceId||s.id].filter(Boolean)));
+      const origin={projectId:p.id,stepId,artifactId:s.artifactId||'',evidenceId,sourceKind:s.sourceKind||'analysis_step',sourceId:s.sourceId||s.id,sourceIds,rationale:s.note||'',sourceTitle:s.title,createdAt:new Date().toISOString()};
+      const duration=Number(options.durationMinutes)||60,effort=duration<=15?'m15':duration<=30?'m30':duration<=60?'h1':duration<=120?'h2':duration<=210?'half':'day';
+      const task=normalizeTask({id:uid('t'),title:`${p.title} · ${s.title}`,cat:options.location==='bench'?'wetlab':'analysis',deadline:'today',impact:'others',effort,flex:'only_me',focus:options.interruptible?'shallow':'deep',time_planned:duration/60,...options,project_id:p.id,analysis_step_id:s.id,result_note:s.note,origin,sourceIds,source_ids:sourceIds,source_project_id:p.id,source_stage_id:stepId,source_step_id:stepId,source_artifact_id:s.artifactId||'',source_artifact_ids:(p.artifacts||[]).filter(a=>sourceIds.includes(a.id)||a.id===s.artifactId).map(a=>a.id),source_evidence_id:evidenceId,validation_goal:p.research_context?.nextValidation||''});
+      task.score=computeScore(task);
       const next=structuredClone(state);next.tasks.unshift(task);
       if(window.shixu&&!isDemoShot)applyExternalState(await window.shixu.save(next));
       else {localStorage.setItem(STORE_KEY,JSON.stringify(next));state=normalizeState(next);}

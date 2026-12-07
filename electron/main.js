@@ -429,6 +429,23 @@ ipcMain.handle('shixu:pick-research-files', async (event,kind) => {
   return {canceled:result.canceled,paths:result.filePaths};
 });
 
+ipcMain.handle('shixu:check-research-artifact', async (event,projectId,artifactId) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) return {ok:false,error:'INVALID_SENDER'};
+  const {inspectArtifact}=require('./artifact-check.js');
+  const original=(store||loadData()).projects.find(p=>p.id===projectId)?.artifacts?.find(a=>a.id===artifactId);
+  if(!original)return {ok:false,error:'ARTIFACT_NOT_FOUND'};
+  const originalPath=original.path;
+  const result=await inspectArtifact(original);
+  const next=structuredClone(store||loadData());
+  const artifact=next.projects.find(p=>p.id===projectId)?.artifacts?.find(a=>a.id===artifactId);
+  if(!artifact||artifact.path!==originalPath)return {ok:false,error:'ARTIFACT_CHANGED'};
+  Object.assign(artifact,result);
+  try {
+    const data=saveData(next);broadcast('shixu:updated',data);
+    return {ok:true,result,data};
+  }catch(error){return {ok:false,error:error.message};}
+});
+
 ipcMain.handle('shixu:open-research-artifact', async (event,projectId,artifactId) => {
   if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== mainWindow.webContents.mainFrame) return {ok:false,error:'INVALID_SENDER'};
   const p=(store||loadData()).projects.find(p=>p.id===projectId);
@@ -699,6 +716,15 @@ app.whenReady().then(() => {
         notification.on('close',()=>liveNotifications.delete(notification));
         notification.show(); step.alertedAt=step.dueAt; changed=true;
       } catch(err) {console.error('Notification failed',err);}
+    }
+    if(Notification.isSupported())for(const item of require('../renderer/execution-core.js').waitingReminders(store)){
+      try {
+        const notification=new Notification({title:tr('等待事项已到预计接手时间','Waiting item reached its planned hand-off'),body:item.title,timeoutType:'never'});
+        liveNotifications.add(notification);
+        notification.on('click',()=>{activateMainWindow();liveNotifications.delete(notification);});
+        notification.on('close',()=>liveNotifications.delete(notification));
+        notification.show();item.record.waitAlertedAt=item.expectedEndAt;changed=true;
+      }catch(err){console.error('Waiting notification failed',err);}
     }
     if(changed){try {saveData(store);broadcast('shixu:updated',store);}catch(err){console.error('Could not persist alert',err);}}
   };

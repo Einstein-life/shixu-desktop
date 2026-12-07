@@ -1,0 +1,13 @@
+{
+  "capturedAt": "2026-12-03T05:23:17.086Z",
+  "kind": "Actual renderer in isolated browser; example research records",
+  "source": "renderer/index.en.html",
+  "views": [
+    "plan",
+    "execution",
+    "evidence",
+    "summary"
+  ],
+  "timers": "Only the example instrument-wait timer is started for panel b",
+  "dataPolicy": "No user records read or included"
+}

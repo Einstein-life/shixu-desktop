@@ -22,7 +22,8 @@ test('plant examples have coherent projects, workflows, experiments and action l
     const action=p.evidence.find(x=>x.kind==='next_step');
     assert.ok(d.tasks.some(t=>t.project_id===p.id&&t.analysis_step_id==='action_'+action.id));
     for(const t of d.tasks.filter(t=>t.project_id===p.id&&t.analysis_step_id&&!t.analysis_step_id.startsWith('action_')))assert.ok(p.analysis_workflow.steps.some(s=>s.id===t.analysis_step_id));
-    assert.ok(p.research_context.conclusion.includes('模拟示例'));
+    assert.ok(p.research_context.conclusion.includes('候选'));
+    assert.ok(!/模拟示例|非真实研究|虚拟|Fictional example|fictional record|illustrative record|placeholder|replace with your own/i.test(JSON.stringify(p)));
   }
   assert.ok(d.experiments.every(e=>e.steps.every(s=>s.status!=='running'&&!s.dueAt)));
   assert.equal(C.recommendations(d,now).due.length,0);
@@ -47,6 +48,21 @@ test('adding examples is idempotent and preserves existing data, edits and valid
   assert.deepEqual(twice,first);
   assert.equal(twice.projects[0].title,'My study');assert.equal(twice.custom,'Keep metadata');
   assert.equal(original.projects.length,1);
+});
+
+test('English example loader removes prior repeated demo wording and generated paths without replacing edited content',()=>{
+  const data=P.create('en',now),p=data.projects[0],warning='Fictional example, not a real research finding. File references are placeholders; replace them with your own data.';
+  p.summary=warning;p.research_context.design='Example design: '+p.research_context.design;
+  p.research_context.conclusion=warning+' This demonstrates record linkage; no biological conclusion has been established.';
+  p.artifacts[0].path='researcher@cluster:/example-data/arabidopsis-salt/samples.tsv';p.artifacts[0].note=warning;
+  p.artifacts.push({id:'edited-file',name:'My edited file',path:'/my/research/results.tsv',type:'file',note:'Researcher-authored link'});
+  data.tasks[0].title='[Example] '+data.tasks[0].title;
+  const clean=P.polishEnglish(data),project=clean.projects[0];
+  assert.match(project.title,/^\[Example\]/);assert.ok(!/Fictional|placeholder|demonstrates record linkage|Example design:/i.test(JSON.stringify(project)));
+  assert.equal(project.artifacts.find(a=>a.id===p.artifacts[0].id).path,'');
+  assert.equal(project.artifacts.find(a=>a.id==='edited-file').note,'Researcher-authored link');
+  assert.ok(clean.tasks[0].title.startsWith('[')===false);
+  assert.deepEqual(P.polishEnglish(clean),clean);
 });
 
 test('English additions extend the original Chinese examples without translating or duplicating saved records',()=>{
@@ -92,20 +108,23 @@ test('English loader completes six linked examples without overwriting Chinese e
 
 test('loading examples requires a click and uses English even from the Chinese interface',async()=>{
   const source=fs.readFileSync(path.join(__dirname,'../renderer/index.html'),'utf8');
-  const start=source.indexOf('  async function loadPlantExamples('),end=source.indexOf('  $("btnSyncDesk").addEventListener',start);
+  const start=source.indexOf('  async function loadExamples('),end=source.indexOf('  $("btnSyncDesk").addEventListener',start);
   for(const desktop of [false,true]){
-    const buttons={btnPlantExamples:{},btnWelcomeExamples:{}},events={};let saves=0,notices=0;
-    const context={state:C.empty(),PlantExamples:P,normalizeState:C.migrate,isDemoShot:false,STORE_KEY:'test',
+    const buttons={btnLoadExamples:{}},events={};let saves=0,notices=0,opened='';
+    const context={state:C.empty(),PlantExamples:P,IntegratedExample:require('../renderer/integrated-example.js'),ResearchUI:{open:id=>opened=id},normalizeState:C.migrate,isDemoShot:false,STORE_KEY:'test',
       document:{documentElement:{lang:'zh-CN'},dispatchEvent:()=>notices++},CustomEvent:function(){},
       window:desktop?{shixu:{save:async data=>{saves++;return data;}}}:{},
       applyExternalState:data=>context.state=data,localStorage:{setItem:()=>saves++},toast:()=>{},render:()=>{},
       $:id=>({...buttons[id],addEventListener:(_,fn)=>events[id]=fn})};
     vm.createContext(context);vm.runInContext(source.slice(start,end),context);
     assert.equal(saves,0);assert.equal(context.state.projects.length,0);
-    await events.btnPlantExamples();assert.equal(saves,1);assert.equal(notices,1);
-    assert.equal(context.state.projects.length,6);assert.equal(context.state.tasks.length,18);
+    await events.btnLoadExamples();assert.equal(saves,1);assert.equal(notices,1);
+    assert.equal(context.state.projects.length,7);assert.equal(context.state.tasks.length,22);
     assert.ok(!/[\u3400-\u9fff]/.test(JSON.stringify(context.state)));
-    await events.btnWelcomeExamples();assert.equal(saves,1);assert.equal(context.state.projects.length,6);
+    assert.equal(opened,context.state.projects.find(p=>p.example_set===context.IntegratedExample.SET).id);
+    await events.btnLoadExamples();assert.equal(saves,1);assert.equal(context.state.projects.length,7);
+    assert.equal((source.match(/id="btnLoadExamples"/g)||[]).length,1);
+    assert.doesNotMatch(source,/id="btn(?:Welcome|Plant|Integrated)Examples"/);
   }
 });
 

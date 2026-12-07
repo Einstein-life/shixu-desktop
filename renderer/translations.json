@@ -634,7 +634,8 @@
   "开机自启：开": "Launch at login: on",
   "开机自启：关": "Launch at login: off",
   "简体中文": "Chinese (Simplified)",
-  "载入植物研究示例": "Load plant research examples",
-  "载入英文植物示例": "Load English plant examples",
-  "当前包含植物研究示例；内容为模拟，可自由编辑。文件路径为占位，请替换为真实记录。": "Plant research examples are included. These fictional records are editable; replace placeholder paths with your own records."
+  "示例项目可编辑，并可关联样本、分析结果与实验记录。": "Example projects can be edited and linked to samples, analysis results and experiment records.",
+  "示例已载入": "Examples loaded",
+  "科研示例已载入": "Research examples loaded",
+  "关联文件和样本，记录分析结果。": "Link files and samples and record analysis results."
 }

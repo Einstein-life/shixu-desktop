@@ -9,6 +9,7 @@
   <script src="i18n.js"></script>
   <script src="research-core.js"></script>
   <script src="lab-core.js"></script>
+  <script src="execution-core.js"></script>
   <script src="dock-layout.js"></script>
   <link rel="stylesheet" href="lab.css">
   <style>
@@ -83,6 +84,14 @@
       background:#0F1A2E; color:#C8D8FF; font-size:12px; line-height:1.4;
     }
     .rec.urgent { background:#2A0F0C; color:#FFD0C8; font-weight:700; }
+    .match-context { margin:0 10px 7px; color:#C5D0DC; font-size:11px; flex-shrink:0; }
+    .match-context summary { cursor:pointer; padding:3px 0; }
+    .match-fields { display:grid; grid-template-columns:1fr 1.4fr; gap:5px; padding-top:5px; }
+    .match-fields label { display:flex; flex-direction:column; gap:3px; }
+    .match-fields input,.match-fields select { min-width:0; width:100%; padding:5px; border:1px solid #34445B; border-radius:5px; background:#121A26; color:#F4F7FA; font-size:11px; }
+    .match-fields .match-interrupt { grid-column:1/-1; display:flex; flex-direction:row; align-items:center; gap:6px; }
+    .match-interrupt input { width:auto; }
+    .wait-note { font-size:11px; line-height:1.5; margin:3px 0 7px; overflow-wrap:anywhere; }
     .cards { flex:1; min-height:0; overflow:auto; padding:0 8px 8px; }
     .top,.slots,.rec,.foot,.lab-dock-alert { flex-shrink:0; }
     .card {
@@ -202,6 +211,7 @@
         <button class="btn nodrag" id="btnCollapse">—</button>
       </div>
       <div class="slots nodrag" id="slots"></div>
+      <details class="match-context nodrag"><summary id="matchContextTitle"></summary><div class="match-fields" id="matchContext"></div></details>
       <div class="rec nodrag" id="rec">Choose a time block to see what fits</div>
       <div class="cards nodrag" id="cards"></div>
       <div class="foot nodrag">
@@ -226,6 +236,7 @@
 
     let state = null;
     let expanded = false;
+    const WAIT_LABELS = {computation:L('计算运行','Computation'),instrument:L('仪器','Instrument'),incubation:L('孵育','Incubation'),collaborator:L('合作者','Collaborator'),data:L('数据','Data'),review:L('复核','Review')};
 
     function $(id){ return document.getElementById(id); }
 
@@ -241,7 +252,7 @@
 
     function normalize(data) {
       const tasks = (data.tasks || []).map((t, i) => ({
-        ...t,
+        ...(window.ExecutionCore?.normalizeTask(t)||t),
         id: LabCore.cleanId(t.id),
         title: t.title || L("未命名","Untitled task"),
         cat: CATS[t.cat] ? t.cat : "admin",
@@ -280,6 +291,23 @@
       return hours * 60 <= parseInt(slot,10) + 1;
     }
 
+    function matching() {
+      return window.ExecutionCore?.matchTasks(state,{minutes:state.slot||60,...(state.match_context||{})}) || {tasks:[],minutes:Number(state.slot)||60,requestedMinutes:Number(state.slot)||60,waitingTasks:[],activeTimers:[],dueTimers:[],reason:'',windowSource:'selected'};
+    }
+
+    function matchReason(result) {
+      if(result.reason==='active_lab_work')return L('手动实验步骤正在进行；完成或取消当前步骤后，再安排其他工作。','An active manual lab step is running. Finish or cancel it before scheduling other work.');
+      if(result.reason==='lab_step_due')return L('实验步骤已到时，请先返回实验。','A lab step is due. Return to the experiment first.');
+      if(result.reason==='no_window')return L('下次接手已临近，请先检查等待事项。','A scheduled hand-off is approaching. Review waiting work first.');
+      return '';
+    }
+
+    function renderContext() {
+      const c=state.match_context||{};
+      $('matchContextTitle').textContent=L('地点、资源与中断条件','Location, resources & interruptions');
+      $('matchContext').innerHTML=`<label>${L('当前位置','Current location')}<select id="matchLocation">${Object.entries({any:L('不限','Any'),desk:L('办公桌','Desk'),bench:L('实验台','Bench'),instrument:L('仪器室','Instrument room')}).map(([v,label])=>`<option value="${v}" ${c.location===v?'selected':''}>${label}</option>`).join('')}</select></label><label>${L('可用资源（逗号分隔）','Available resources (comma-separated)')}<input id="matchResources" value="${esc((Array.isArray(c.resources)?c.resources:[]).join(', '))}"></label><label class="match-interrupt"><input type="checkbox" id="matchInterrupt" ${c.allowInterruptions?'checked':''}>${L('只显示可中断任务','Only interruptible tasks')}</label>`;
+    }
+
     function save() {
       if (window.shixu && state) {
         return window.shixu.save(state);
@@ -312,7 +340,7 @@
       const html = [];
       ready.forEach((t) => html.push(`<div class="line ready">${L("【处理结果】","Review results: ")}<span data-user-copy>${esc(t.title)}</span></div>`));
       if (waiting.length) {
-        html.push(`<div class="line wait">⏳ ${L("等待 ","Waiting ")}${waiting.length}${L(" 项 · 人可并行"," · you can work in parallel")}</div>`);
+        html.push(`<div class="line wait">⏳ ${L("等待 ","Waiting ")}${waiting.length}${L(" 项 · 展开查看可用时间"," · expand to check available time")}</div>`);
       }
       parallel.forEach((t) => {
         const cls = t.score >= 12 ? "now" : (t.score >= 9 ? "today" : "other");
@@ -331,30 +359,31 @@
     }
 
     function renderRec() {
-      const act = activeTasks();
-      const ready = act.filter((t) => t.run_state === "ready");
-      const waiting = act.filter((t) => t.run_state === "waiting");
-      const poolAll = act.filter((t) => !t.run_state);
-      const slot = state.slot;
-      let pool = poolAll.filter((t) => effortFit(t, slot) && (t.score||0) >= 4);
-      if (!pool.length) pool = poolAll;
+      const result=matching(),pool=result.tasks,ready=activeTasks().filter(t=>t.run_state==='ready');
       const parts = [];
+      const reason=matchReason(result);
+      if(reason)parts.push(reason);
+      else {
+        const source=result.windowSource==='lab_wait'?L('实验等待窗口','Lab waiting window'):result.windowSource==='computation_wait'?L('至预计计算接手','Until expected computation hand-off'):L('所选时间','Selected time');
+        parts.push(`${source}: ${result.minutes} min`);
+        if(pool.length)parts.push(L('匹配任务：','Matching task: ')+pool[0].title);
+        else parts.push(L('没有符合时长、地点和前置条件的任务。','No task fits the duration, context and prerequisites.'));
+      }
       if (ready.length) parts.push(L("结果已到：","Results ready: ") + ready[0].title);
-      if (waiting.length) parts.push(L("等待中 ","Waiting: ") + waiting.length + L(" 项，人可并行"," · work can continue"));
-      if (pool.length) parts.push((waiting.length || ready.length ? L("并行建议：","Parallel suggestion: ") : L("现在建议：","Suggested now: ")) + pool[0].title);
       const rec = $("rec");rec.setAttribute("data-user-copy", "");
       rec.textContent = parts.length ? parts.join(" · ") : L("暂无待办，可到完整视图录入","No open tasks. Add one in the full view.");
-      rec.classList.toggle("urgent", !!ready.length || (pool[0] && pool[0].score >= 12 && !waiting.length));
+      rec.classList.toggle("urgent", !!reason || !!ready.length);
     }
 
     function renderCards() {
       const act = activeTasks();
       const ready = act.filter((t) => t.run_state === "ready");
       const waiting = act.filter((t) => t.run_state === "waiting");
-      const parallel = act.filter((t) => !t.run_state);
-      const items = [...ready, ...waiting, ...parallel].slice(0, 8);
+      const result=matching(),matched=new Set(result.tasks.map(t=>t.id));
+      const parallel = result.tasks.filter(t=>t.run_state!=='ready');
+      const items = [...ready, ...waiting, ...parallel];
       if (!items.length) {
-        $("cards").innerHTML = `<div class="empty">没有待办</div>`;
+        $("cards").innerHTML = `<div class="empty">${L('当前没有匹配任务；完整视图中可查看全部事项。','No matching task. Open the full view to see all tasks.')}</div>`;
         return;
       }
       $("cards").innerHTML = items.map((t) => {
@@ -364,13 +393,16 @@
           DL[t.deadline] || t.deadline,
           L("分 ","Score ") + t.score,
           L("工时 ","Hours ") + t.time_spent + "h",
-          L("进度 ","Progress ") + (t.done ? 100 : t.progress) + "%"
+          L("进度 ","Progress ") + (t.done ? 100 : t.progress) + "%",
+          (window.ExecutionCore?.normalizeTask(t).durationMinutes||60)+' min'
         ];
-        if (t.run_state === "waiting") chips.push(L("机器运行中","Run in progress"));
+        if (t.run_state === "waiting") chips.push(WAIT_LABELS[t.waitType]||WAIT_LABELS.computation);
         if (t.run_state === "ready") chips.push(L("待处理结果","Results ready for review"));
+        if(matched.has(t.id))chips.push(L('符合当前窗口','Fits current window'));
         return `<div class="card ${cls}" data-id="${esc(t.id)}">
           <div class="t" data-user-copy>${esc(t.title)}</div>
           <div class="meta">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
+          ${t.run_state==='waiting'&&(t.waitFor||t.expectedEndAt||t.completionCondition)?`<div class="wait-note" data-user-copy>${t.waitFor?esc(t.waitFor)+'<br>':''}${t.expectedEndAt?L('预计结束：','Expected end: ')+esc(new Date(t.expectedEndAt).toLocaleString(document.documentElement.lang==='en'?'en-GB':'zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))+'<br>':''}${t.completionCondition?L('完成条件：','Completion condition: ')+esc(t.completionCondition):''}</div>`:''}
           <div class="acts">
             ${t.run_state === "waiting" ? `
               <button class="primary" data-act="run" data-rs="ready">${L("结果已到","Results ready")}</button>
@@ -411,6 +443,7 @@
       renderBadges();
       renderPeek();
       renderSlots();
+      renderContext();
       renderRec();
       renderCards();
       renderLabAlerts();
@@ -651,7 +684,7 @@
       render();
     });
     $("btnAddTime").addEventListener("click", async () => {
-      const t = activeTasks().filter((x) => !x.run_state)[0];
+      const matched=matching().tasks.find(x=>!x.run_state),t=state.tasks.find(x=>x.id===matched?.id);
       if (!t) return;
       t.time_spent = Math.round(((Number(t.time_spent)||0) + 0.5) * 100) / 100;
       state.tasks = state.tasks.map((x) => x.id === t.id ? t : x);
@@ -666,6 +699,11 @@
       state.slot = state.slot === v ? "60" : v;
       await save();
       render();
+    });
+
+    $('matchContext').addEventListener('change',async()=>{
+      state.match_context={location:$('matchLocation').value,resources:$('matchResources').value.split(/[,;\n]/).map(x=>x.trim()).filter(Boolean),allowInterruptions:$('matchInterrupt').checked};
+      await save();renderRec();renderCards();
     });
 
     $("cards").addEventListener("click", async (e) => {
@@ -697,7 +735,7 @@
       if (e.target.closest(".line, .empty") && !e.target.closest("button")) void setExpanded(true);
     });
 
-    setInterval(() => { if (state) renderLabAlerts(); }, 1000);
+    setInterval(() => { if (state) {renderLabAlerts();renderRec();renderCards();} }, 1000);
     init();
   </script>
 </body>

@@ -71,11 +71,13 @@
   }
   function phaseName(phase) {return ({running:L('计时中','Running'),due:L('已到时 · 请接手','Due · action needed'),late:L('超过设定窗口','Outside planned window')})[phase]||'';}
   function recommendation() {
-    const r=C.recommendations(data);
-    if(r.due.length) return `<div class="lab-notice urgent" role="status">${L('请优先接手：','Action needed: ')}${r.due.map(x=>esc(x.e.title)+' / '+esc(x.s.title)).join(' · ')}</div>`;
-    if(r.active.length) return `<div class="lab-notice">${L('当前有人工操作步骤，请优先完成。','A hands-on step is running. Give it your attention first.')}</div>`;
-    if(!r.waiting.length) return `<div class="lab-notice">${L('把实验拆成“人工操作”和“等待”步骤；等待时只推荐能在下一提醒前完成的事项，并预留 2 分钟返回。','Separate hands-on and waiting steps. During a wait, suggestions fit before the next alert, with a 2-minute return buffer.')}</div>`;
-    return `<div class="lab-notice">${L('距下一接手点可用','Available before the next action: ')} ${r.minutes} ${L('分钟','min')}${r.tasks.length?'<br>'+L('可并行：','Fits this gap: ')+r.tasks.slice(0,2).map(t=>esc(t.title)).join(' / '):'<br>'+L('当前没有能放进这段空档的事项。','No task fits this gap right now.')}</div>`;
+    const r=window.ExecutionCore?.matchTasks(data,{minutes:data.slot||30,...(data.match_context||{})});
+    if(!r)return `<div class="lab-notice">${L('请在调度中查看可执行任务。','Open Schedule to review actionable tasks.')}</div>`;
+    if(r.dueTimers.length) return `<div class="lab-notice urgent" role="status">${L('请优先接手：','Action needed: ')}${r.dueTimers.map(x=>esc(x.e.title)+' / '+esc(x.s.title)).join(' · ')}</div>`;
+    if(r.blockedByActiveWork) return `<div class="lab-notice">${L('当前有人工操作步骤，请优先完成。','A hands-on step is running. Give it your attention first.')}</div>`;
+    if(r.reason==='no_window')return `<div class="lab-notice urgent">${L('下次预计接手已临近，请先检查等待事项。','A scheduled hand-off is approaching. Review waiting work first.')}</div>`;
+    const source=r.windowSource==='lab_wait'?L('实验等待窗口（已预留 2 分钟返回）','Lab waiting window (2-minute return buffer included)'):r.windowSource==='computation_wait'?L('至预计计算接手（已预留 2 分钟）','Until expected computation hand-off (2-minute buffer included)'):L('所选时间（可在调度中调整）','Selected time (adjust in Schedule)');
+    return `<div class="lab-notice">${source}: ${r.minutes} ${L('分钟','min')}${r.tasks.length?'<br>'+L('符合当前条件：','Fits the current conditions: ')+r.tasks.slice(0,2).map(t=>esc(t.title)+' · '+t.durationMinutes+' min').join(' / '):'<br>'+L('没有符合时长、地点、资源与前置条件的任务。','No task fits the duration, location, resources and prerequisites.')}</div>`;
   }
   function card(e) {
     const current=C.currentStep(e),done=e.steps.filter(s=>s.status==='done').length;
@@ -176,7 +178,18 @@
   }
   section.addEventListener('click',e=>{const b=e.target.closest('[data-lab]');if(b)perform(b.dataset.lab,b.closest('[data-exp]')?.dataset.exp);});
   section.addEventListener('click',ev=>{const b=ev.target.closest('[data-lab-project]');if(b)document.dispatchEvent(new CustomEvent('shixu-open-project',{detail:{id:b.dataset.labProject}}));});
-  document.addEventListener('shixu-show-experiment',ev=>{const e=data.experiments.find(x=>x.id===ev.detail.id);if(!e)return;switchLab(true);if(dialog.open)dialog.close();openResults(e);});
+  function showExperiment(ev) {
+    const e=data.experiments.find(x=>x.id===ev.detail?.id);if(!e)return;
+    switchLab(true);
+    if(dialog.open)dialog.close();
+    if(ev.detail.view==='execute'){
+      document.querySelectorAll('dialog[open]').forEach(open=>open.close());
+      section.querySelector(`[data-exp="${e.id}"]`)?.scrollIntoView({behavior:'smooth',block:'start'});
+      return;
+    }
+    openResults(e);
+  }
+  document.addEventListener('shixu-show-experiment',showExperiment);
   section.addEventListener('change',async ev=>{const cb=ev.target.closest('[data-check]');if(!cb)return;const exp=data.experiments.find(x=>x.id===cb.closest('[data-exp]').dataset.exp);const old=structuredClone(data);exp.checklist.find(x=>x.id===cb.dataset.check).done=cb.checked;try{await save();render();}catch(err){data=old;render();$('labMessage').textContent=error(err);}});
   dialog.addEventListener('click',ev=>{if(ev.target.closest('[data-close]'))dialog.close();const b=ev.target.closest('[data-remove-step]');if(b)b.closest('.lab-step-edit').remove();});
   function calculators() {

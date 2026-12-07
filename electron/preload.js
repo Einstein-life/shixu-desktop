@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('shixu', {
   revealData: () => ipcRenderer.invoke('shixu:reveal-data'),
   pickResearchFiles: kind => ipcRenderer.invoke('shixu:pick-research-files',kind),
   openResearchArtifact: (projectId,artifactId) => ipcRenderer.invoke('shixu:open-research-artifact',projectId,artifactId),
+  checkResearchArtifact: (projectId,artifactId) => ipcRenderer.invoke('shixu:check-research-artifact',projectId,artifactId),
   openExperimentArtifact: (experimentId,artifactId) => ipcRenderer.invoke('shixu:open-experiment-artifact',experimentId,artifactId),
   onMenuExport: (cb) => {
     const h = () => cb && cb();

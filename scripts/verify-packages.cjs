@@ -8,7 +8,7 @@ const metadata=require('../package.json');
 // The opt-in permits only that conversion; every other source difference is rejected.
 const allowLineEndings=process.argv.includes('--allow-line-ending-differences');
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
-const expected=['electron/main.js','electron/preload.js','electron/autostart.js','renderer/index.html','renderer/index.en.html','renderer/dock.html','renderer/dock.en.html','renderer/research-core.js','renderer/research-ui.js','renderer/evidence-ui.js','renderer/lab-core.js','renderer/lab-ui.js','renderer/plant-examples.js','renderer/dock-layout.js','renderer/locale.js','renderer/i18n.js','renderer/translations.js','renderer/autostart-ui.js','renderer/lab.css'];
+const expected=['electron/main.js','electron/preload.js','electron/autostart.js','electron/artifact-check.js','renderer/index.html','renderer/index.en.html','renderer/dock.html','renderer/dock.en.html','renderer/research-core.js','renderer/research-ui.js','renderer/research-workspace.js','renderer/research-workspace.css','renderer/evidence-ui.js','renderer/execution-core.js','renderer/execution-ui.js','renderer/time-input.js','renderer/integrated-example.js','renderer/lab-core.js','renderer/lab-ui.js','renderer/plant-examples.js','renderer/dock-layout.js','renderer/locale.js','renderer/i18n.js','renderer/translations.js','renderer/autostart-ui.js','renderer/lab.css'];
 function verify(file){
   if(!fs.existsSync(file))throw Error('Package missing: '+file);
   const bundled=JSON.parse(asar.extractFile(file,'package.json').toString());

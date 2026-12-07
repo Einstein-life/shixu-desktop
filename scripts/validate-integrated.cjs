@@ -1,0 +1,82 @@
+/* Launch with Electron. Uses a disposable profile, never installed-app records. */
+const {app,BrowserWindow}=require('electron');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..'),profile=fs.mkdtempSync(path.join(root,'.build','integrated-validation-'));
+process.env.SHIXU_DATA_DIR=profile;
+const checks=[],errors=[],shots=path.join(profile,'screenshots');fs.mkdirSync(shots);
+app.on('web-contents-created',(_event,contents)=>contents.on('console-message',(_e,level,message)=>{if(level===3&&!/Autofill\.|Request .* failed/.test(message))errors.push(message);}));
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,label){const start=Date.now();let last;while(Date.now()-start<15000){try{const result=await fn();if(result)return result;}catch(e){last=e;}await delay(100);}throw new Error('Timeout: '+label+(last?' / '+last.message:''));}
+const check=label=>{checks.push(label);console.log('PASS '+label);};
+const applicationRoot=process.env.SHIXU_VALIDATION_APP_ROOT?path.resolve(process.env.SHIXU_VALIDATION_APP_ROOT):root;
+require(path.join(applicationRoot,'electron','main.js'));
+const watchdog=setTimeout(()=>{console.error('Validation timeout');app.exit(1);},110000);
+app.whenReady().then(async()=>{
+  const main=await until(()=>{const w=BrowserWindow.getAllWindows().find(w=>/\/index(?:\.en)?\.html/.test(w.webContents.getURL()));return w&&!w.webContents.isLoading()&&w;},'main ready');
+  main.setSize(1600,1100);
+  const js=code=>main.webContents.executeJavaScript(code),load=()=>js('window.shixu.load()');
+  const click=selector=>js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await until(()=>js('Boolean(window.ResearchUI?.open&&document.getElementById("btnLoadExamples"))'),'workspace ready');
+  assert.match(main.webContents.getURL(),/index\.en\.html/);assert.equal((await load()).projects.length,0);check('fresh English desktop stays empty until an explicit load');
+  await click('#btnLoadExamples');
+  let data=await until(async()=>{const d=await load();return d.projects.length===7&&d;},'examples saved');
+  const pid=data.projects.find(p=>p.example_set==='integrated-wheat-rye-v1').id;
+  const projectData=async()=>{const d=await load();return d.projects.find(p=>p.id===pid);};
+  await until(()=>js('Boolean(document.querySelector(".rw-dialog[open]"))'),'workspace open');
+  assert.equal(await js('document.querySelectorAll("[data-rw-tab]").length'),5);
+  assert.ok(data.experiments.every(e=>e.steps.every(s=>s.status==='pending')));check('integrated project loads with linked samples and no running timers');
+  await js('document.querySelector("[data-context=hypothesis]").value="Editable hypothesis retained across tabs"');
+  await js('document.querySelector("[data-sample-field=batch]").value="Edited WGS batch"');
+  await click('[data-rw-tab="workflow"]');
+  await js('document.querySelector("[data-step-field=interpretation]").value="Researcher interpretation retained across tabs"');
+  await click('[data-rw-tab="plan"]');
+  assert.equal(await js('document.querySelector("[data-context=hypothesis]").value'),'Editable hypothesis retained across tabs');
+  await click('.rw-dialog [type="submit"]');
+  await until(async()=>(await projectData()).research_context.hypothesis==='Editable hypothesis retained across tabs','record saved');
+  assert.equal((await projectData()).analysis_workflow.steps[0].interpretation,'Researcher interpretation retained across tabs');check('scientific fields and stage edits persist across tabs and disk saves');
+  assert.equal((await projectData()).samples[0].batch,'Edited WGS batch');check('sample metadata changes persist alongside scientific context and workflow edits');
+  // Choose an actual local file through the record editor, then invoke the real IPC check.
+  await click('[data-rw-tab="evidence"]');
+  await js('document.querySelector("[data-artifact-field=path]").value='+JSON.stringify(path.join(root,'package.json')));
+  await click('[data-artifact-check="integrated_artifact_qc"]');
+  await until(async()=>(await projectData()).artifacts[0].availability==='available','file available');
+  assert.ok((await projectData()).artifacts[0].sizeBytes>0);check('saved local artifact check records access and metadata through the desktop bridge');
+  await js('document.querySelector("[data-artifact-field=path]").value='+JSON.stringify(path.join(profile,'missing-report.html')));
+  await click('[data-artifact-check="integrated_artifact_qc"]');
+  await until(async()=>(await projectData()).artifacts[0].availability==='missing','file missing');check('moved or missing artifact is not reported as accessible');
+  data=await load();data.tasks.find(t=>t.id==='integrated_task_validation').done=true;
+  await js('window.shixu.save('+JSON.stringify(data)+')');
+  const before=(await load()).tasks.length;
+  await click('[data-e-task="integrated_evidence_next"]');
+  await until(async()=>((await load()).tasks.length===before+1),'follow-up task');
+  data=await load();const task=data.tasks.find(t=>t.source_evidence_id==='integrated_evidence_next'&&t.origin);
+  assert.ok(task);assert.equal(task.origin.projectId,pid);assert.ok(task.source_artifact_ids.length===2);assert.ok(task.validation_goal);assert.equal(task.durationMinutes,30);check('one-click follow-up retains project, stage, files, evidence and validation goal');
+  await click('[data-e-task="integrated_evidence_next"]');await delay(200);assert.equal((await load()).tasks.length,before+1);check('repeated follow-up action does not duplicate an open task');
+  await click('[data-rw-tab="summary"]');
+  for(const mode of ['meeting','archive','manuscript']){
+    await js(`{const select=document.querySelector('[data-summary-mode]');select.value=${JSON.stringify(mode)};select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    const text=await js('document.querySelector(".rw-markdown-preview").textContent');
+    assert.equal((text.match(/^## \d+\./gm)||[]).length,10);assert.match(text,/missing/);
+  }check('three Markdown modes include ten structured sections with truthful artifact states');
+  // Restore the illustrative fixture for screenshots, isolated from validation edits.
+  const E=require('../renderer/integrated-example.js'),C=require('../renderer/lab-core.js');data=E.create();
+  await js('window.shixu.save('+JSON.stringify(data)+')');
+  await js('ResearchUI.open('+JSON.stringify(pid)+')');
+  const capture=async(name,tab)=>{await click('[data-rw-tab="'+tab+'"]');if(!await js('document.querySelector(".rw-dialog").classList.contains("rw-presentation")'))await click('[data-presentation]');await js('document.querySelector(".rw-dialog").scrollTop=0');await delay(150);const picture=await main.webContents.capturePage();if(!picture.isEmpty())fs.writeFileSync(path.join(shots,name+'.png'),picture.toPNG());};
+  await capture('figure4a-project-and-samples','plan');
+  // In a test profile only: start a hands-on step and confirm recommendations pause.
+  data=await load();const e=data.experiments[0];e.checklist.forEach(x=>x.done=true);data.experiments[0]=C.transition(e,'start');await js('window.shixu.save('+JSON.stringify(data)+')');await js('ResearchUI.open('+JSON.stringify(pid)+',"execution")');
+  await until(()=>js('document.querySelector(".rw-main").textContent.includes("hands-on step is active")'),'hands-on priority');
+  assert.equal(await js('document.querySelectorAll(".rw-short-tasks article").length'),0);check('active manual qPCR preparation pauses parallel suggestions');
+  data=await load();data.experiments[0]=C.transition(data.experiments[0],'complete');data.experiments[0]=C.transition(data.experiments[0],'start');await js('window.shixu.save('+JSON.stringify(data)+')');await js('ResearchUI.open('+JSON.stringify(pid)+',"execution")');
+  await until(()=>js('document.querySelector(".rw-main").textContent.includes("Verify WGS and RNA-seq sample pairing")'),'matching short task');
+  await capture('figure4b-execution-and-matching','execution');check('instrument waiting window surfaces a matching 30-minute review task');
+  await capture('figure4c-evidence','evidence');await capture('figure4d-summary','summary');
+  assert.equal(await js('document.querySelector(".rw-dialog").scrollWidth>document.querySelector(".rw-dialog").clientWidth+1'),false);check('presentation views render without horizontal overflow');
+  await click('[data-close]');await js('window.shixu.setLocale("zh-CN")');
+  await until(()=>/\/index\.html/.test(main.webContents.getURL())&&!main.webContents.isLoading(),'Chinese page');
+  await until(()=>js('Boolean(ResearchUI.open)'),'Chinese workspace ready');await js('ResearchUI.open('+JSON.stringify(pid)+')');
+  assert.ok((await js('document.querySelector(".rw-tabs").textContent')).includes('项目与样本'));assert.match((await projectData()).title,/Rye-derived/);check('Chinese controls preserve English scientific records');
+  const output={passed:true,checkedAt:new Date().toISOString(),version:require(path.join(applicationRoot,'package.json')).version,applicationRoot,profile,screenshots:fs.readdirSync(shots).filter(f=>fs.statSync(path.join(shots,f)).size>0),checks,consoleErrors:errors};
+  fs.writeFileSync(path.join(profile,'validation.json'),JSON.stringify(output,null,2));console.log('RESULT '+JSON.stringify(output));clearTimeout(watchdog);app.exit(0);
+}).catch(error=>{fs.writeFileSync(path.join(profile,'validation.json'),JSON.stringify({passed:false,error:error.stack,profile,checks,consoleErrors:errors},null,2));console.error(error.stack);console.error('PROFILE '+profile);clearTimeout(watchdog);app.exit(1);});

@@ -1,0 +1,58 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const E=require('../renderer/integrated-example.js'),R=require('../renderer/research-core.js'),C=require('../renderer/lab-core.js'),X=require('../renderer/execution-core.js');
+test('integrated example provides a coherent English project with paired samples and linked stages',()=>{
+  const d=E.create(),p=d.projects[0];
+  assert.equal(p.example_set,E.SET);assert.ok(!/[\u3400-\u9fff]/.test(JSON.stringify(d)));
+  assert.equal(p.title,'[Example] Rye-derived ncRNA loci in wheat');
+  assert.doesNotMatch(JSON.stringify(d),/fictional|illustrative|placeholder|no biological conclusion|replace.*actual|demonstration record/i);
+  assert.equal(p.samples.length,24);assert.equal(R.samplePairing(p).issues.length,0);
+  assert.equal(R.samplePairing(p).groups.length,6);
+  assert.ok(p.artifacts.every(a=>p.analysis_workflow.steps.some(s=>s.id===a.stepId)&&a.availability==='unchecked'));
+  assert.ok(p.analysis_workflow.steps.every(s=>(s.sampleIds||[]).every(id=>p.samples.some(x=>x.id===id))&&(s.dependencies||[]).every(id=>p.analysis_workflow.steps.some(x=>x.id===id))));
+  assert.ok(R.analysisEvidence(p,d.experiments).items.every(x=>!x.missingSourceIds.length));
+  assert.ok(d.experiments.every(e=>e.steps.every(s=>s.status==='pending'&&!s.startedAt&&!s.dueAt)));
+  assert.match(p.research_context.conclusion,/independent validation/);
+  const summary=R.structuredSummary(p,'en',d.experiments,d.tasks);
+  assert.ok(summary.includes(p.artifacts[0].interpretation));assert.ok(summary.includes(p.artifacts[0].limitation));
+  assert.equal(R.normalizeArtifacts([{id:'folder',path:'/data',type:'folder',sizeBytes:null}])[0].sizeBytes,null);
+  assert.ok(X.matchTasks(d,{minutes:30,location:'desk'}).tasks.some(t=>t.id==='integrated_task_pairing'));
+  assert.ok(!X.matchTasks(d,{minutes:15,location:'desk'}).tasks.length);
+});
+test('integrated loader preserves edits and intentionally removed tasks on repeated clicks',()=>{
+  const original=C.empty();original.projects=[{id:'mine',title:'Personal project'}];
+  let d=E.add(original);d.projects.find(p=>p.example_set===E.SET).title='My actual study';d.tasks=d.tasks.filter(t=>t.id!=='integrated_task_pairing');
+  const again=E.add(d);assert.deepEqual(again,d);assert.equal(original.projects.length,1);
+  assert.ok(again.projects.some(p=>p.id==='mine'));assert.ok(!again.tasks.some(t=>t.id==='integrated_task_pairing'));
+});
+test('integrated loader polishes only recognized legacy boilerplate while retaining researcher edits',()=>{
+  const d=E.create(),warning='Illustrative project: fictional materials and sample metadata; no biological finding is claimed. Replace all placeholders with your actual study records.';
+  d.projects[0].summary=warning;d.projects[0].blocker='Actual data, material identities and QC decisions remain to be entered.';
+  d.projects[0].samples[0].notes='Researcher-added aliquot note';
+  d.tasks.find(t=>t.id==='integrated_task_pairing').title='[Example] Verify WGS and RNA-seq sample pairing';
+  d.projects[0].artifacts[0].path='/replace-with-your-data/wheat-rye/multiqc_report.html';
+  const updated=E.add(d),p=updated.projects[0];
+  assert.equal(p.summary,'Wheat introgression study integrating locus analysis, transcript profiling, small-RNA sequencing and qPCR validation.');
+  assert.equal(p.blocker,'');assert.equal(p.samples[0].notes,'Researcher-added aliquot note');
+  assert.equal(updated.tasks.find(t=>t.id==='integrated_task_pairing').title,'Verify WGS and RNA-seq sample pairing');
+  assert.equal(p.artifacts[0].path,'');assert.deepEqual(E.add(updated),updated);
+});
+test('integrated loader polishes legacy sample text and keeps authored records',()=>{
+  const data=E.create(),p=data.projects[0];
+  const warning='Illustrative project: fictional materials and sample metadata; no biological finding is claimed. Replace all placeholders with your actual study records.';
+  p.summary=warning;
+  p.blocker='Actual data, material identities and QC decisions remain to be entered.';
+  p.research_context.design='Illustrative design: two groups and three independent biological units per group; four assay records per unit. Determine the real design and sample size from the study.';
+  p.samples[0].notes='Researcher-authored aliquot note';
+  p.artifacts[0].path='/replace-with-your-data/wheat-rye/multiqc_report.html';
+  p.artifacts[0].note='Placeholder reference only. Select an actual file before checking availability.';
+  data.tasks[0].title='[Example] Review WGS QC and alignment outputs';
+  const updated=E.add(data),result=updated.projects[0];
+  assert.equal(result.summary,'Wheat introgression study integrating locus analysis, transcript profiling, small-RNA sequencing and qPCR validation.');
+  assert.equal(result.blocker,'');
+  assert.match(result.research_context.design,/Three biological plants per group/);
+  assert.equal(result.samples[0].notes,'Researcher-authored aliquot note');
+  assert.equal(result.artifacts[0].path,'');
+  assert.equal(result.artifacts[0].note,'Link the result file to this analysis stage.');
+  assert.equal(updated.tasks[0].title,'Review WGS QC and alignment outputs');
+  assert.deepEqual(E.add(updated),updated);
+});

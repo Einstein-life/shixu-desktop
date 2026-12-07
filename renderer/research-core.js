@@ -73,18 +73,71 @@
     const ids=new Set();
     return rows.map(row=>{let id=typeof row.id==='string'&&/^[\w.-]+$/.test(row.id)?row.id:uid();while(ids.has(id))id=uid();ids.add(id);return {...row,id};});
   }
+  const strings = value => Array.from(new Set((Array.isArray(value)?value:[]).filter(x=>typeof x==='string').map(x=>x.trim()).filter(Boolean)));
+  const dateValue = value => value && Number.isFinite(Date.parse(value)) ? str(value) : null;
+  const optionalStrings = (row,keys) => Object.fromEntries(keys.filter(k=>k in row).map(k=>[k,str(row[k])]));
+  const optionalLists = (row,keys) => Object.fromEntries(keys.filter(k=>k in row).map(k=>[k,strings(row[k])]));
+  const optionalDates = (row,keys) => Object.fromEntries(keys.filter(k=>k in row).map(k=>[k,dateValue(row[k])]));
   function normalizeWorkflow(raw) {
     const w=raw&&typeof raw==='object'?raw:{};
     return {...w,id:str(w.id||'custom'),title:str(w.title),source:str(w.source),
-      steps:unique(items(w.steps)).map(s=>({...s,title:str(s.title),output:str(s.output),qc:str(s.qc),note:str(s.note),status:['pending','running','done','blocked'].includes(s.status)?s.status:'pending',updatedAt:s.updatedAt||null})).filter(s=>s.title.trim())};
+      steps:unique(items(w.steps)).map(s=>({...s,title:str(s.title),output:str(s.output),qc:str(s.qc),note:str(s.note),status:['pending','running','waiting','done','blocked'].includes(s.status)?s.status:'pending',updatedAt:s.updatedAt||null,
+        ...optionalStrings(s,['assay','input','tool','version','parameters','owner','waitType','waitFor','completionCondition','blocker','qcDecision','interpretation','limitation']),
+        ...optionalLists(s,['sampleIds','dependencies']),...optionalDates(s,['startedAt','completedAt','expectedEndAt'])})).filter(s=>s.title.trim())};
   }
   function normalizeArtifacts(raw) {
-    return unique(items(raw)).map(a=>({...a,name:str(a.name),path:str(a.path),type:['file','folder','link','remote'].includes(a.type)?a.type:'file',note:str(a.note),stepId:str(a.stepId),createdAt:a.createdAt||new Date().toISOString()})).filter(a=>a.name.trim()||a.path.trim());
+    return unique(items(raw)).map(a=>{
+      const next={...a,name:str(a.name),path:str(a.path),type:['file','folder','link','remote'].includes(a.type)?a.type:'file',note:str(a.note),stepId:str(a.stepId),createdAt:a.createdAt||new Date().toISOString(),
+        ...optionalStrings(a,['toolVersion','interpretation','limitation','checkedPath','checksum']),...optionalLists(a,['sampleIds']),...optionalDates(a,['checkedAt','modifiedAt'])};
+      if('relation' in a)next.relation=['supporting','conflicting','context'].includes(a.relation)?a.relation:'context';
+      if('availability' in a)next.availability=['unchecked','available','missing','unreachable','external','remote','invalid'].includes(a.availability)?a.availability:'unchecked';
+      if('sizeBytes' in a)next.sizeBytes=a.sizeBytes!==null&&a.sizeBytes!==''&&Number.isFinite(Number(a.sizeBytes))&&Number(a.sizeBytes)>=0?Number(a.sizeBytes):null;
+      // A filesystem check describes one exact path at a point in time. Editing that
+      // path must not carry forward an old availability claim or checksum.
+      if(a.availability&&a.availability!=='unchecked'&&str(a.checkedPath)!==next.path){
+        next.availability='unchecked';next.checkedAt=null;next.checkedPath='';next.sizeBytes=null;next.modifiedAt=null;next.checksum='';
+      }
+      return next;
+    }).filter(a=>a.name.trim()||a.path.trim());
   }
-  const contextFields=['question','design','inputs','reference','software','parameters','conclusion'];
+  const contextFields=['question','hypothesis','organism','material','treatment','expectedEvidence','nextValidation','design','inputs','reference','software','parameters','conclusion'];
+  const sampleFields=['sampleId','pairId','group','genotype','tissue','treatment','timepoint','replicate','batch','assay','rawPath','qc','notes'];
+  const normalizeAssay = value => {
+    const v=str(value).trim().toLowerCase();
+    return ({'rna-seq':'rnaseq','bulk rna-seq':'rnaseq','small rna-seq':'smrnaseq','small rna-seq/mi rna':'smrnaseq','smallrna':'smrnaseq','qpcr':'qpcr','wgs':'wgs'})[v]||v;
+  };
+  function normalizeSamples(raw) {
+    return unique(items(raw)).map(s=>({...s,...Object.fromEntries(sampleFields.map(k=>[k,str(s[k]).trim()])),assay:normalizeAssay(s.assay)}));
+  }
+  function samplePairing(project) {
+    const samples=normalizeSamples(project?.samples),declared=strings(project?.expected_assays).map(normalizeAssay);
+    const expectedAssays=Array.from(new Set(declared.length?declared:samples.map(s=>s.assay).filter(Boolean)));
+    const byPair=new Map(),issues=[];
+    const requiredFields=['sampleId','assay','replicate'];
+    const duplicateIds=new Set(samples.filter(s=>s.sampleId&&samples.filter(x=>x.sampleId===s.sampleId).length>1).map(s=>s.sampleId));
+    for(const sampleId of duplicateIds)issues.push({kind:'duplicate_sample_id',sampleId});
+    for(const s of samples){
+      for(const field of requiredFields.filter(k=>!s[k]))issues.push({kind:'missing_field',pairId:s.pairId,sampleId:s.sampleId||s.id,field});
+      if(!s.pairId){issues.push({kind:'missing_pair',pairId:'',sampleId:s.sampleId||s.id});continue;}
+      if(!byPair.has(s.pairId))byPair.set(s.pairId,[]);byPair.get(s.pairId).push(s);
+    }
+    const biologicalFields=['group','genotype','tissue','treatment','timepoint','replicate'];
+    const groups=Array.from(byPair,([pairId,rows])=>{
+      const missingAssays=expectedAssays.filter(assay=>!rows.some(s=>s.assay===assay));
+      const duplicateAssays=Array.from(new Set(rows.map(s=>s.assay).filter(Boolean))).filter(assay=>rows.filter(s=>s.assay===assay).length>1);
+      const conflicts=biologicalFields.map(field=>({field,values:Array.from(new Set(rows.map(s=>s[field]).filter(Boolean)))})).filter(x=>x.values.length>1);
+      const missingFields=rows.flatMap(s=>requiredFields.filter(field=>!s[field]).map(field=>({sampleId:s.sampleId||s.id,field})));
+      const duplicateSampleIds=Array.from(new Set(rows.filter(s=>duplicateIds.has(s.sampleId)).map(s=>s.sampleId)));
+      missingAssays.forEach(assay=>issues.push({kind:'missing_assay',pairId,assay}));
+      duplicateAssays.forEach(assay=>issues.push({kind:'duplicate_assay',pairId,assay}));
+      conflicts.forEach(x=>issues.push({kind:'conflict',pairId,...x}));
+      return {pairId,samples:rows,missingAssays,duplicateAssays,conflicts,missingFields,duplicateSampleIds,status:missingAssays.length||duplicateAssays.length||conflicts.length||missingFields.length||duplicateSampleIds.length?'review':'complete'};
+    });
+    return {expectedAssays,groups,issues};
+  }
   function normalizeEvidenceRows(raw) {
     return unique(items(raw)).map((x,i)=>({
-      id:typeof x.id==='string'&&/^[\w.-]+$/.test(x.id)?x.id:uid(),
+      ...x,id:typeof x.id==='string'&&/^[\w.-]+$/.test(x.id)?x.id:uid(),
       title:str(x.title),kind:['finding','limitation','next_step'].includes(x.kind)?x.kind:'finding',
       detail:str(x.detail),status:['planned','in_progress','done','blocked'].includes(x.status)?x.status:'planned',
       sourceIds:Array.from(new Set(Array.isArray(x.sourceIds)?x.sourceIds.filter(id=>typeof id==='string'):[])),
@@ -106,7 +159,7 @@
   }
   function normalizeProject(raw) {
     const p=raw||{},context=p.research_context||{};
-    return {...p,analysis_workflow:normalizeWorkflow(p.analysis_workflow),artifacts:normalizeArtifacts(p.artifacts),evidence:normalizeEvidenceRows(p.evidence),linked_experiment_ids:Array.from(new Set((Array.isArray(p.linked_experiment_ids)?p.linked_experiment_ids:[]).filter(id=>typeof id==='string'))),research_context:Object.fromEntries(contextFields.map(k=>[k,str(context[k])]))};
+    return {...p,analysis_workflow:normalizeWorkflow(p.analysis_workflow),artifacts:normalizeArtifacts(p.artifacts),evidence:normalizeEvidenceRows(p.evidence),samples:normalizeSamples(p.samples),expected_assays:Array.from(new Set(strings(p.expected_assays).map(normalizeAssay))),linked_experiment_ids:Array.from(new Set((Array.isArray(p.linked_experiment_ids)?p.linked_experiment_ids:[]).filter(id=>typeof id==='string'))),research_context:{...context,...Object.fromEntries(contextFields.map(k=>[k,str(context[k])]))}};
   }
   // Return a confirmation snapshot; commit rechecks it against the latest store.
   function projectDeletionPlan(data, projectId) {
@@ -135,9 +188,10 @@
   function validateProject(raw) {
     for(const p of [raw]) {
       if(p.analysis_workflow!==undefined&&(!p.analysis_workflow||typeof p.analysis_workflow!=='object'||Array.isArray(p.analysis_workflow)))throw new Error('INVALID_DATA');
-      for(const list of [p.artifacts,p.analysis_workflow?.steps])if(list!==undefined&&(!Array.isArray(list)||list.some(x=>!x||typeof x!=='object'||Array.isArray(x))))throw new Error('INVALID_DATA');
+      for(const list of [p.artifacts,p.analysis_workflow?.steps,p.samples])if(list!==undefined&&(!Array.isArray(list)||list.some(x=>!x||typeof x!=='object'||Array.isArray(x))))throw new Error('INVALID_DATA');
       if(p.evidence!==undefined&&(!Array.isArray(p.evidence)||p.evidence.some(x=>!x||typeof x!=='object'||Array.isArray(x)||x.sourceIds!==undefined&&(!Array.isArray(x.sourceIds)||x.sourceIds.some(id=>typeof id!=='string')))))throw new Error('INVALID_DATA');
-      if(p.linked_experiment_ids!==undefined&&(!Array.isArray(p.linked_experiment_ids)||p.linked_experiment_ids.some(id=>typeof id!=='string')))throw new Error('INVALID_DATA');
+      for(const list of [p.linked_experiment_ids,p.expected_assays,...items(p.analysis_workflow?.steps).flatMap(s=>[s.dependencies,s.sampleIds]),...items(p.artifacts).map(a=>a.sampleIds)])if(list!==undefined&&(!Array.isArray(list)||list.some(id=>typeof id!=='string')))throw new Error('INVALID_DATA');
+      if(p.research_context!==undefined&&(!p.research_context||typeof p.research_context!=='object'||Array.isArray(p.research_context)))throw new Error('INVALID_DATA');
     }
   }
   function target(value) {
@@ -147,6 +201,60 @@
     if(/^[a-zA-Z]:[\\/]/.test(v)||/^\\\\[^\\]+\\[^\\]+/.test(v)||v.startsWith('/'))return {kind:'local',value:v};
     if(/^([\w.-]+@)?[\w.-]+:\/(?!\/)/.test(v)||/^s(?:sh|ftp):\/\//i.test(v))return {kind:'remote',value:v};
     return {kind:'invalid'};
+  }
+  function evidenceChain(project,experiments=[]) {
+    const p=normalizeProject(project),e=analysisEvidence(p,experiments);
+    const samples=p.samples.map(s=>({id:'sample:'+s.id,title:s.sampleId||s.id,kind:'sample',detail:[s.assay,s.group,s.tissue,s.batch].filter(Boolean).join(' · ')}));
+    const sources=[...e.sources,...samples],ids=new Set(sources.map(s=>s.id));
+    return {...e,sources,items:e.items.map(x=>({...x,missingSourceIds:x.sourceIds.filter(id=>!ids.has(id))})),
+      links:[...p.analysis_workflow.steps.flatMap(s=>(s.sampleIds||[]).map(id=>({from:'sample:'+id,to:s.id,kind:'input'}))),
+        ...p.artifacts.filter(a=>a.stepId).map(a=>({from:a.stepId,to:a.id,kind:'output'})),
+        ...p.evidence.flatMap(x=>x.sourceIds.map(id=>({from:id,to:x.id,kind:x.kind})))],
+      missingDependencies:p.analysis_workflow.steps.flatMap(s=>(s.dependencies||[]).filter(id=>!p.analysis_workflow.steps.some(x=>x.id===id)).map(id=>({stepId:s.id,dependencyId:id}))) };
+  }
+  function followUpTask(project,record,options={}) {
+    const p=normalizeProject(project),x=record||{},sourceIds=strings(x.sourceIds);
+    const artifacts=p.artifacts.filter(a=>a.id===x.id||sourceIds.includes(a.id));
+    const step=p.analysis_workflow.steps.find(s=>s.id===(x.stepId||artifacts[0]?.stepId||x.id)||sourceIds.includes(s.id));
+    const minutes=Math.max(1,Number(options.minutes||x.estimatedMinutes)||30);
+    return {id:uid(),title:str(options.title||x.title||x.name||'Follow-up validation'),cat:options.cat||'analysis',deadline:options.deadline||'today',impact:'others',effort:minutes<=15?'m15':minutes<=30?'m30':minutes<=60?'h1':minutes<=120?'h2':'half',estimated_minutes:minutes,
+      flex:'only_me',focus:'deep',done:false,project_id:p.id,analysis_step_id:step?.id||'',source_evidence_id:p.evidence.some(e=>e.id===x.id)?x.id:'',source_artifact_ids:artifacts.map(a=>a.id),source_step_id:step?.id||'',source_ids:strings([...sourceIds,...artifacts.map(a=>a.id),...(step?[step.id]:[])]),
+      result_note:str(x.detail||x.limitation||x.note||x.interpretation),validation_goal:str(options.validationGoal||x.validationGoal||p.research_context.nextValidation),location:options.location||'desk',required_resources:strings(options.resources),interruptible:options.interruptible!==false,createdAt:Date.now()};
+  }
+  const markdownCell=value=>str(value).replace(/\|/g,'\\|').replace(/[\r\n]+/g,' ');
+  function structuredSummary(project,lang='en',experiments=[],tasks=[],mode='meeting') {
+    const p=normalizeProject(project),c=p.research_context,L=(zh,en)=>lang==='en'?en:zh,none=L('尚未记录','Not recorded'),e=analysisEvidence(p,experiments);
+    const titles={meeting:L('组会摘要','Group meeting summary'),archive:L('项目归档','Project archive'),manuscript:L('论文工作笔记','Manuscript working notes')};
+    const labels={pending:L('计划中','Planned'),running:L('运行中','Running'),waiting:L('等待中','Waiting'),blocked:L('受阻','Blocked'),done:L('已完成','Completed')};
+    const lines=[`# ${p.title} — ${titles[mode]||titles.meeting}`,'',`## 1. ${L('研究问题','Research question')}`,c.question||none,'',`## 2. ${L('生物学假设','Biological hypothesis')}`,c.hypothesis||none,'',`## 3. ${L('实验设计与样本','Experimental design and samples')}`,c.design||none,c.inputs||'',`${L('物种 / 材料 / 处理','Organism / material / treatment')}: ${[c.organism,c.material,c.treatment].filter(Boolean).join(' / ')||none}`];
+    if(p.samples.length){
+      lines.push('',`| ${L('样本编号','Sample ID')} | ${L('配对编号','Pair ID')} | ${L('检测类型','Assay')} | ${L('组别','Group')} | ${L('组织','Tissue')} | ${L('重复','Replicate')} | ${L('批次','Batch')} |`,'| --- | --- | --- | --- | --- | --- | --- |');
+      p.samples.forEach(s=>lines.push(`| ${[s.sampleId,s.pairId,s.assay,s.group,s.tissue,s.replicate,s.batch].map(markdownCell).join(' | ')} |`));
+      const pairs=samplePairing(p);lines.push(`${L('配对元数据检查','Pairing metadata check')}: ${pairs.groups.filter(g=>g.status==='complete').length}/${pairs.groups.length} ${L('配对组完整；这不是分子身份验证。','pair groups complete; this is not molecular identity verification.')}`);
+    }
+    lines.push('',`## 4. ${L('流程进展','Workflow progress')}`);
+    for(const s of p.analysis_workflow.steps){
+      lines.push(`- [${s.status==='done'?'x':' '}] ${s.title} — ${labels[s.status]}`,s.tool?`  ${L('工具','Tool')}: ${s.tool}${s.version?' '+s.version:''}`:'',s.parameters?`  ${L('参数','Parameters')}: ${s.parameters}`:'',s.qcDecision?`  ${L('质控决定','QC decision')}: ${s.qcDecision}`:'',s.expectedEndAt?`  ${L('预计结束','Expected end')}: ${s.expectedEndAt}`:'');
+    }
+    lines.push('',`## 5. ${L('关键证据与文件引用','Key evidence and artifact links')}`);
+    for(const a of p.artifacts){
+      const state=(!a.checkedPath||a.checkedPath!==a.path)?'unchecked':a.availability||'unchecked';
+      lines.push(`- ${a.name||a.path} — ${a.path}`,`  ${L('文件可用性','File availability')}: ${state}${a.checkedAt?' ('+a.checkedAt+')':''}`,a.stepId?`  ${L('来源步骤','Source stage')}: ${p.analysis_workflow.steps.find(s=>s.id===a.stepId)?.title||L('来源已移除','Source removed')}`:'',a.interpretation?`  ${L('解释','Interpretation')}: ${a.interpretation}`:'',a.limitation?`  ${L('局限','Limitation')}: ${a.limitation}`:'',a.relation?`  ${L('证据关系','Evidence relationship')}: ${a.relation}`:'',a.note?'  '+a.note:'',a.checksum?`  SHA-256: ${a.checksum}`:'');
+    }
+    lines.push(...evidenceMarkdown(p,lang,experiments,'results'),'',`## 6. ${L('当前解释','Current interpretation')}`);
+    const findings=e.items.filter(x=>x.kind==='finding');lines.push(...(findings.length?findings.flatMap(x=>[`- ${x.title}: ${x.detail||none}`]):[none]));
+    for(const s of p.analysis_workflow.steps.filter(s=>s.interpretation))lines.push(`- ${s.title}: ${s.interpretation}`);
+    lines.push('',`## 7. ${L('局限与阻塞','Limitations and blockers')}`);
+    const limits=[...e.items.filter(x=>x.kind==='limitation').map(x=>`${x.title}: ${x.detail}`),...p.artifacts.filter(a=>a.limitation).map(a=>`${a.name||a.path}: ${a.limitation}`),...p.analysis_workflow.steps.filter(s=>s.blocker||s.limitation).map(s=>`${s.title}: ${[s.blocker,s.limitation].filter(Boolean).join('; ')}`),...tasks.filter(t=>t.project_id===p.id&&!t.done&&t.blocker).map(t=>`${t.title}: ${t.blocker}`),...(p.blocker?[p.blocker]:[])];
+    lines.push(...(limits.length?limits.map(x=>'- '+x):[none]));
+    lines.push('',`## 8. ${L('结论与证据程度','Conclusions and confidence')}`,c.conclusion||none,`${L('预期证据','Expected evidence')}: ${c.expectedEvidence||none}`);
+    lines.push('',`## 9. ${L('优先下一步行动','Prioritized next actions')}`);
+    const actions=tasks.filter(t=>t.project_id===p.id&&!t.done).sort((a,b)=>(b.score||0)-(a.score||0));
+    lines.push(...actions.map(t=>`- [ ] ${t.title}${t.blocker?' — '+L('受阻','Blocked')+': '+t.blocker:''}${t.source_evidence_id?' — '+L('来源','Source')+': '+t.source_evidence_id:''}`),...e.items.filter(x=>x.kind==='next_step'&&x.status!=='done').map(x=>`- [ ] ${x.title}: ${x.detail}`));
+    if(c.nextValidation)lines.push(`${L('后续验证','Next validation')}: ${c.nextValidation}`);
+    lines.push('',`## 10. ${L('来源与追溯信息','Provenance information')}`,`${L('项目编号','Project ID')}: ${p.id||none}`,`${L('参考版本','Reference releases')}: ${c.reference||none}`,`${L('软件环境','Software environment')}: ${c.software||none}`,`${L('参数与运行记录','Parameters and run records')}: ${c.parameters||none}`);
+    lines.push(L('路径为引用，导出文件不包含结果文件内容。可用性检查只证明检查时文件可访问，不代表科学结论已验证。','Paths are references; linked file contents are not included. Availability checks establish access at the recorded time, not scientific validity.'));
+    return lines.filter(x=>x!==undefined).join('\n');
   }
   function evidenceMarkdown(p,lang,experiments=[],section='conclusions') {
     const L=(zh,en)=>lang==='en'?en:zh,e=analysisEvidence(p,experiments),lines=[];
@@ -166,10 +274,10 @@
   }
   function markdown(p,lang='zh-CN',experiments=[]) {
     p=normalizeProject(p);const L=(zh,en)=>lang==='en'?en:zh,w=p.analysis_workflow;
-    const labels={design:L('设计与比较','Design and contrasts'),inputs:L('数据与样本','Inputs and samples'),reference:L('参考资源版本','Reference releases'),software:L('软件与环境版本','Software and environment'),parameters:L('参数与运行记录','Parameters and run records')};
+    const labels={hypothesis:L('生物学假设','Biological hypothesis'),organism:L('研究物种','Study organism'),material:L('实验材料','Experimental material'),treatment:L('处理条件','Treatment'),expectedEvidence:L('预期分子证据','Expected molecular evidence'),nextValidation:L('下一步验证','Next validation'),design:L('设计与比较','Design and contrasts'),inputs:L('数据与样本','Inputs and samples'),reference:L('参考资源版本','Reference releases'),software:L('软件与环境版本','Software and environment'),parameters:L('参数与运行记录','Parameters and run records')};
     const lines=[`# ${p.title}`,'',`## 1. ${L('研究问题','Research question')}`,p.research_context.question,...Object.keys(labels).filter(k=>p.research_context[k]).flatMap(k=>[`### ${labels[k]}`,p.research_context[k],'']),`## 2. ${L('分析流程','Analysis workflow')}`,w.title];
     if(w.source)lines.push(`${L('参考','Reference')}: ${w.source}`);
-    for(const s of w.steps)lines.push(`- [${s.status==='done'?'x':' '}] ${s.title} (${({pending:L('未开始','Pending'),running:L('进行中','Running'),done:L('已完成','Done'),blocked:L('受阻','Blocked')})[s.status]})`,s.output?`  ${L('产出','Output')}: ${s.output}`:'',s.qc?`  ${L('检查','Review')}: ${s.qc}`:'',s.note?`  ${L('记录','Notes')}: ${s.note}`:'',s.updatedAt?`  ${L('更新','Updated')}: ${s.updatedAt}`:'');
+    for(const s of w.steps)lines.push(`- [${s.status==='done'?'x':' '}] ${s.title} (${({pending:L('未开始','Pending'),running:L('进行中','Running'),waiting:L('等待中','Waiting'),done:L('已完成','Done'),blocked:L('受阻','Blocked')})[s.status]})`,s.output?`  ${L('产出','Output')}: ${s.output}`:'',s.qc?`  ${L('检查','Review')}: ${s.qc}`:'',s.note?`  ${L('记录','Notes')}: ${s.note}`:'',s.interpretation?`  ${L('解释','Interpretation')}: ${s.interpretation}`:'',s.limitation?`  ${L('局限','Limitation')}: ${s.limitation}`:'',s.blocker?`  ${L('阻塞','Blocker')}: ${s.blocker}`:'',s.tool?`  ${L('工具与版本','Tool and version')}: ${s.tool} ${s.version||''}`:'',s.parameters?`  ${L('参数','Parameters')}: ${s.parameters}`:'',s.updatedAt?`  ${L('更新','Updated')}: ${s.updatedAt}`:'');
     lines.push('',`## 3. ${L('结果证据','Result evidence')}`,`### ${L('关联文件与结果','Linked files and results')}`);
     for(const a of p.artifacts){const s=w.steps.find(s=>s.id===a.stepId);lines.push(`- ${a.name||a.path} (${a.type})`, `  ${a.path}`,s?`  ${L('步骤','Step')}: ${s.title}`:'',a.note?`  ${a.note}`:'');}
     lines.push('',...evidenceMarkdown(p,lang,experiments,'results'),'',`## 4. ${L('结论','Conclusion')}`,p.research_context.conclusion,...evidenceMarkdown(p,lang,experiments),`## 5. ${L('下一步','Next steps')}`,...evidenceMarkdown(p,lang,experiments,'next'),`### ${L('里程碑计划','Milestone plan')}`,...(p.milestones||[]).map(m=>`- [${m.done?'x':' '}] ${m.title}${m.deadline?' — '+m.deadline:''}`));
@@ -183,5 +291,5 @@
     lines.push(`### ${L('可复现性记录','Reproducibility')}`,`${L('参考资源','References')}: ${c.reference||missing}`,`${L('软件环境','Software environment')}: ${c.software||missing}`,`${L('参数与运行记录','Parameters and run records')}: ${c.parameters||missing}`,`### ${L('方法参考资源','Method reference resources')}`,w.source||missing,'',`## 3. ${L('结果证据','Result evidence')}`,...p.artifacts.map(a=>`- ${a.name||a.path}: ${a.note||missing}\n  ${a.path}`),...evidenceMarkdown(p,lang,experiments,'results'),'',`## 4. ${L('结论与局限','Conclusion and limitations')}`,c.conclusion||p.summary||missing,...evidenceMarkdown(p,lang,experiments),'',`## 5. ${L('下一步与验证计划','Next steps and validation plan')}`,...evidenceMarkdown(p,lang,experiments,'next'),`### ${L('阶段计划','Milestone plan')}`,...(p.milestones||[]).map(m=>`- ${m.title}${m.deadline?' — '+m.deadline:''}`));
     return lines.join('\n');
   }
-  return {uid,templates,local,instantiate,normalizeWorkflow,normalizeArtifacts,normalizeEvidenceRows,evidenceFromExperiment,analysisEvidence,normalizeProject,projectDeletionPlan,deleteProject,validateProject,target,markdown,proposal};
+  return {uid,templates,local,instantiate,normalizeWorkflow,normalizeArtifacts,normalizeEvidenceRows,normalizeSamples,normalizeAssay,samplePairing,evidenceFromExperiment,analysisEvidence,evidenceChain,followUpTask,structuredSummary,normalizeProject,projectDeletionPlan,deleteProject,validateProject,target,markdown,proposal};
 });

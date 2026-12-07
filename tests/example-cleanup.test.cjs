@@ -18,7 +18,7 @@ test('renderer normalization defaults do not prevent cleanup',()=>{
   const normalization=html.slice(html.indexOf('  function normalizeState('),html.indexOf('  function uid('));
   const scoreStart=html.indexOf('  function computeScore(');
   const score=html.slice(scoreStart,html.indexOf('  function ',scoreStart+1));
-  const normalize=vm.runInNewContext(constants+'\n'+normalization+'\n'+score+'\nnormalizeState',{LabCore:C,ResearchCore:R,Date});
+  const normalize=vm.runInNewContext(constants+'\n'+normalization+'\n'+score+'\nnormalizeState',{LabCore:C,ResearchCore:R,ExecutionCore:require('../renderer/execution-core.js'),Date});
   assert.equal(P.removeUntouchedChinese(normalize(chinese())).removed.length,6);
 });
 test('edits to any family member or nested content and missing members preserve the whole family',()=>{
